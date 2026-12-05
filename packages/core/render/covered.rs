@@ -7,25 +7,38 @@ const MAX_ID_BYTES: usize = 95;
 const MAX_LABEL_BYTES: usize = 88;
 const FRAME_FIELDS: [&str; 4] = ["x", "y", "width", "height"];
 
-/// Turns the views a platform walk found under the system's regions, listed depth first, into the
-/// entries `astral.ui.covered` returns: the innermost views a patch can select, each with its frame.
-pub fn covered(raw: &Value) -> Value {
-    let Some(views) = raw.as_array() else {
+/// Turns a platform walk, the system's `regions` and the `views` found under them, into the entries
+/// `astral.ui.covered` returns: the innermost pressable views a patch can select, each with its frame. Each view
+/// names its nearest listed ancestor by index in `parent`, or -1. Views inside scrolling content are left out, since
+/// they move, and so is a view spanning a region's whole width, which is a bar or container around the region
+/// rather than a control under it.
+pub fn covered(walk: &Value) -> Value {
+    let (Some(regions), Some(views)) = (walk["regions"].as_array(), walk["views"].as_array()) else {
         return Value::Null;
     };
-    let mut open: Vec<(u64, usize)> = Vec::new();
+    let regions: Vec<Value> = regions.iter().filter_map(frame).collect();
+    let mut nearest: Vec<Option<usize>> = vec![None; views.len()];
     let mut found: Vec<(Value, Value, bool)> = Vec::new();
-    for view in views {
-        let (Some(depth), Some(frame), Some(selector)) = (view["depth"].as_u64(), frame(&view["frame"]), selector(view)) else {
+    for (index, view) in views.iter().enumerate() {
+        let Some(parent) = view["parent"].as_i64() else {
             continue;
         };
-        while open.last().is_some_and(|(above, _)| *above >= depth) {
-            open.pop();
+        let above = usize::try_from(parent)
+            .ok()
+            .filter(|parent| *parent < index)
+            .and_then(|parent| nearest[parent]);
+        nearest[index] = above;
+        let (Some(frame), Some(selector)) = (frame(&view["frame"]), selector(view)) else {
+            continue;
+        };
+        let control = view["pressable"].as_bool() == Some(true) && view["scrolls"].as_bool() != Some(true);
+        if !control || !regions.iter().any(|region| covers(region, &frame)) {
+            continue;
         }
-        if let Some(&(_, parent)) = open.last() {
-            found[parent].2 = true;
+        if let Some(slot) = above {
+            found[slot].2 = true;
         }
-        open.push((depth, found.len()));
+        nearest[index] = Some(found.len());
         found.push((selector, frame, false));
     }
     let mut seen: Vec<Value> = Vec::new();
@@ -48,6 +61,18 @@ fn selector(view: &Value) -> Option<Value> {
     }
     let label = view["label"].as_str().unwrap_or_default();
     (!label.is_empty() && label.len() <= MAX_LABEL_BYTES).then(|| json!({ "label": label }))
+}
+
+fn covers(region: &Value, view: &Value) -> bool {
+    let edges = |frame: &Value| {
+        let field = |name: &str| frame[name].as_f64().unwrap_or_default();
+        (field("x"), field("y"), field("x") + field("width"), field("y") + field("height"))
+    };
+    let (left, top, right, bottom) = edges(region);
+    let (view_left, view_top, view_right, view_bottom) = edges(view);
+    let intersects = view_left < right && left < view_right && view_top < bottom && top < view_bottom;
+    let spans = view_left <= left && view_right >= right;
+    intersects && !spans
 }
 
 fn frame(value: &Value) -> Option<Value> {
