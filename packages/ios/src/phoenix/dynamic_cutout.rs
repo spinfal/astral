@@ -10,7 +10,6 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 use objc2_ui_kit::UIImageRenderingMode;
 
-use astral_core::app;
 use astral_core::lua::enums::Event;
 use astral_core::render::cutout::{self, AstralCutoutFrame, Kind};
 
@@ -78,27 +77,36 @@ fn occlusion_kind() -> Option<Retained<AnyObject>> {
     unsafe { msg_send![kinds, occlusionRegionKind] }
 }
 
+fn occlusion_regions(window: &AnyObject) -> Option<Vec<Option<CGRect>>> {
+    if !responds(window, sel!(reservedRegionsOfKind:options:)) {
+        return None;
+    }
+    let kind = occlusion_kind()?;
+    let regions: Option<Retained<NSArray<AnyObject>>> =
+        unsafe { msg_send![window, reservedRegionsOfKind: &*kind, options: OCCLUSION_OPTIONS] };
+    let frames = regions
+        .iter()
+        .flat_map(|regions| regions.iter())
+        .map(|region| {
+            let readable = responds(&region, sel!(frame)) && responds(&region, sel!(isActive));
+            let active: bool = readable && unsafe { msg_send![&*region, isActive] };
+            active.then(|| -> CGRect { unsafe { msg_send![&*region, frame] } })
+        });
+    Some(frames.collect())
+}
+
 fn overlay_allowed(window: &AnyObject, frame: CGRect) -> bool {
     if !responds(window, sel!(reservedRegionsOfKind:options:)) {
         return true;
     }
-    let Some(kind) = occlusion_kind() else {
+    let Some(regions) = occlusion_regions(window) else {
         return false;
     };
-    let regions: Option<Retained<NSArray<AnyObject>>> =
-        unsafe { msg_send![window, reservedRegionsOfKind: &*kind, options: OCCLUSION_OPTIONS] };
-    let mut has_active = false;
-    let mut has_inactive = false;
-    for region in regions.iter().flat_map(|regions| regions.iter()) {
-        let readable = responds(&region, sel!(frame)) && responds(&region, sel!(isActive));
-        let active: bool = readable && unsafe { msg_send![&*region, isActive] };
-        if !active {
-            has_inactive = true;
-            continue;
-        }
-        let region_frame: CGRect = unsafe { msg_send![&*region, frame] };
-        has_active |= unsafe { CGRectIntersectsRect(frame, region_frame) };
-    }
+    let has_active = regions
+        .iter()
+        .flatten()
+        .any(|region| unsafe { CGRectIntersectsRect(frame, *region) });
+    let has_inactive = regions.iter().any(Option::is_none);
     let screen = screen_size(window);
     let previously_inactive = UNDER_DISPLAY_CAMERA_SCREENS.with_borrow_mut(|screens| {
         if has_inactive && !screens.contains(&screen) {
@@ -130,10 +138,9 @@ fn emit_screen_change_when_settled() {
     DispatchQueue::main().exec_async(|| {
         let change = SCREEN_CHANGES.get() + 1;
         SCREEN_CHANGES.set(change);
-        let later = DispatchTime::try_from(SCREEN_CHANGE_SETTLE).unwrap_or(DispatchTime::NOW);
-        let _ = DispatchQueue::main().after(later, move || {
-            if SCREEN_CHANGES.get() == change && app::launch::started() {
-                app::emit_event(Event::ScreenChange.value());
+        after(SCREEN_CHANGE_SETTLE, move || {
+            if SCREEN_CHANGES.get() == change {
+                crate::launch::bootstrap::emit_host_event(Event::ScreenChange);
             }
         });
     });
@@ -197,22 +204,15 @@ pub fn screen_regions(window: &AnyObject) -> Vec<CGRect> {
     let in_window = |frame: CGRect| -> CGRect {
         unsafe { msg_send![window, convertRect: frame, fromCoordinateSpace: &*space] }
     };
-    let mut frames = Vec::new();
-    if responds(window, sel!(reservedRegionsOfKind:options:))
-        && let Some(kind) = occlusion_kind()
+    let regions = occlusion_regions(window).unwrap_or_default();
+    let mut frames: Vec<CGRect> = regions.into_iter().flatten().map(in_window).collect();
+    if let Some(cutout) = system_cutout(window).map(in_window)
+        && !frames
+            .iter()
+            .any(|region| unsafe { CGRectContainsRect(*region, cutout) })
     {
-        let regions: Option<Retained<NSArray<AnyObject>>> =
-            unsafe { msg_send![window, reservedRegionsOfKind: &*kind, options: OCCLUSION_OPTIONS] };
-        for region in regions.iter().flat_map(|regions| regions.iter()) {
-            let readable = responds(&region, sel!(frame)) && responds(&region, sel!(isActive));
-            let active: bool = readable && unsafe { msg_send![&*region, isActive] };
-            if active {
-                let frame: CGRect = unsafe { msg_send![&*region, frame] };
-                frames.push(in_window(frame));
-            }
-        }
+        frames.push(cutout);
     }
-    frames.extend(system_cutout(window).map(in_window));
     frames
 }
 
@@ -368,7 +368,7 @@ fn observe(center: &AnyObject, name: &NSString, action: fn()) {
     };
 }
 
-fn after(delay: Duration, action: fn()) {
+fn after(delay: Duration, action: impl FnOnce() + Send + 'static) {
     let later = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
     let _ = DispatchQueue::main().after(later, action);
 }

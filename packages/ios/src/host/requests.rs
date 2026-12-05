@@ -53,8 +53,8 @@ const ACTION_DEFAULT: isize = 0;
 const ACTION_CANCEL: isize = 1;
 const DATE_PICKER_HEIGHT: CGFloat = 216.0;
 const STATUS_SUCCESS: i32 = 0;
-const FOREGROUND_ACTIVE: isize = 0;
 const COVERED_WALK_LIMIT: usize = 4096;
+const ASTRAL_CLASS_PREFIX: &[u8] = b"Astral";
 
 unsafe extern "C" {
     static AVAudioSessionCategoryPlayback: &'static NSString;
@@ -1336,32 +1336,24 @@ fn collect_covered(
     }
 }
 
-fn is_foreground(window: &AnyObject) -> bool {
-    let hidden: bool = unsafe { msg_send![window, isHidden] };
-    let scene: Option<Retained<AnyObject>> = unsafe { msg_send![window, windowScene] };
-    !hidden
-        && scene.is_some_and(|scene| {
-            let state: isize = unsafe { msg_send![&*scene, activationState] };
-            state == FOREGROUND_ACTIVE
-        })
-}
-
 fn covered() -> Reply {
     let walk = on_main_within(|| {
         let phoenix = crate::phoenix::image::window()?;
         let regions = crate::phoenix::dynamic_cutout::screen_regions(&phoenix);
+        let scene: Option<Retained<AnyObject>> = unsafe { msg_send![&*phoenix, windowScene] };
+        let windows: Option<Retained<NSArray<AnyObject>>> = scene
+            .filter(|_| !regions.is_empty())
+            .and_then(|scene| unsafe { msg_send![&*scene, windows] });
         let mut views = Vec::new();
         let mut visited = 0;
-        let windows = if regions.is_empty() {
-            Vec::new()
-        } else {
-            scene_windows()
-        };
-        for window in windows.iter().filter(|window| is_foreground(window)) {
+        for window in windows.iter().flat_map(|windows| windows.iter()) {
+            if !is_visible(&window) {
+                continue;
+            }
             let mut controller: Option<Retained<AnyObject>> =
-                unsafe { msg_send![&**window, rootViewController] };
+                unsafe { msg_send![&*window, rootViewController] };
             while let Some(current) = controller {
-                let astral = current.class().name().to_bytes().starts_with(b"Astral");
+                let astral = current.class().name().to_bytes().starts_with(ASTRAL_CLASS_PREFIX);
                 let loaded: bool = unsafe { msg_send![&*current, isViewLoaded] };
                 if !astral && loaded {
                     let view: Retained<AnyObject> = unsafe { msg_send![&*current, view] };
