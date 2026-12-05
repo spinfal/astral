@@ -191,6 +191,31 @@ fn system_cutout(window: &AnyObject) -> Option<CGRect> {
     (!missing).then_some(rect)
 }
 
+pub fn screen_regions(window: &AnyObject) -> Vec<CGRect> {
+    let screen: Retained<AnyObject> = unsafe { msg_send![window, screen] };
+    let space: Retained<AnyObject> = unsafe { msg_send![&*screen, coordinateSpace] };
+    let in_window = |frame: CGRect| -> CGRect {
+        unsafe { msg_send![window, convertRect: frame, fromCoordinateSpace: &*space] }
+    };
+    let mut frames = Vec::new();
+    if responds(window, sel!(reservedRegionsOfKind:options:))
+        && let Some(kind) = occlusion_kind()
+    {
+        let regions: Option<Retained<NSArray<AnyObject>>> =
+            unsafe { msg_send![window, reservedRegionsOfKind: &*kind, options: OCCLUSION_OPTIONS] };
+        for region in regions.iter().flat_map(|regions| regions.iter()) {
+            let readable = responds(&region, sel!(frame)) && responds(&region, sel!(isActive));
+            let active: bool = readable && unsafe { msg_send![&*region, isActive] };
+            if active {
+                let frame: CGRect = unsafe { msg_send![&*region, frame] };
+                frames.push(in_window(frame));
+            }
+        }
+    }
+    frames.extend(system_cutout(window).map(in_window));
+    frames
+}
+
 fn key_window() -> Option<Retained<AnyObject>> {
     let application: Retained<AnyObject> =
         unsafe { msg_send![class!(UIApplication), sharedApplication] };

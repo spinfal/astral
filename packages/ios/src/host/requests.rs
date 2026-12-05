@@ -15,8 +15,9 @@ use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier}
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{Message, class, msg_send, sel};
-use objc2_core_foundation::{CGFloat, CGSize};
+use objc2_core_foundation::{CGFloat, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSString, NSURL};
+use objc2_ui_kit::UIEdgeInsets;
 use serde_json::{Map, Value, json};
 
 use crate::runtime::bridging::json_object;
@@ -52,6 +53,8 @@ const ACTION_DEFAULT: isize = 0;
 const ACTION_CANCEL: isize = 1;
 const DATE_PICKER_HEIGHT: CGFloat = 216.0;
 const STATUS_SUCCESS: i32 = 0;
+const FOREGROUND_ACTIVE: isize = 0;
+const COVERED_WALK_LIMIT: usize = 4096;
 
 unsafe extern "C" {
     static AVAudioSessionCategoryPlayback: &'static NSString;
@@ -88,6 +91,7 @@ unsafe extern "C" {
         name: *const core::ffi::c_char,
     ) -> *const c_void;
     fn object_getIvar(object: *const AnyObject, ivar: *const c_void) -> *mut AnyObject;
+    fn CGRectIntersectsRect(first: CGRect, second: CGRect) -> bool;
 }
 
 static KEEP_ALIVE_WANTED: AtomicBool = AtomicBool::new(false);
@@ -1249,6 +1253,134 @@ fn keep_awake(on: bool) -> Reply {
     Reply::Flag(true)
 }
 
+fn frame_of(frame: CGRect) -> Value {
+    json!({
+        "x": frame.origin.x,
+        "y": frame.origin.y,
+        "width": frame.size.width,
+        "height": frame.size.height,
+    })
+}
+
+fn screen() -> Reply {
+    let screen = on_main_within(|| {
+        let window = crate::phoenix::image::window()?;
+        let bounds: CGRect = unsafe { msg_send![&*window, bounds] };
+        let insets: UIEdgeInsets = unsafe { msg_send![&*window, safeAreaInsets] };
+        let regions = crate::phoenix::dynamic_cutout::screen_regions(&window);
+        Some(
+            json!({
+                "width": bounds.size.width,
+                "height": bounds.size.height,
+                "insets": {
+                    "top": insets.top,
+                    "left": insets.left,
+                    "bottom": insets.bottom,
+                    "right": insets.right,
+                },
+                "regions": regions.into_iter().map(frame_of).collect::<Vec<_>>(),
+            })
+            .to_string(),
+        )
+    });
+    Reply::Text(screen.flatten())
+}
+
+fn label_of(view: &AnyObject) -> Option<String> {
+    let label: Option<Retained<NSString>> = unsafe { msg_send![view, accessibilityLabel] };
+    label.map(|label| label.to_string())
+}
+
+fn collect_covered(
+    root: &AnyObject,
+    phoenix: &AnyObject,
+    regions: &[CGRect],
+    visited: &mut usize,
+    found: &mut Vec<Value>,
+) {
+    let mut pending = vec![(root.retain(), -1_i64, false)];
+    while *visited < COVERED_WALK_LIMIT {
+        let Some((view, parent, scrolls)) = pending.pop() else {
+            return;
+        };
+        *visited += 1;
+        if !is_visible(&view) {
+            continue;
+        }
+        let bounds: CGRect = unsafe { msg_send![&*view, bounds] };
+        let frame: CGRect = unsafe { msg_send![&*view, convertRect: bounds, toView: phoenix] };
+        if !regions
+            .iter()
+            .any(|region| unsafe { CGRectIntersectsRect(frame, *region) })
+        {
+            continue;
+        }
+        let identifier = identifier_of(&view).unwrap_or_default();
+        let label = label_of(&view).unwrap_or_default();
+        let mut ancestor = parent;
+        if !identifier.is_empty() || !label.is_empty() {
+            ancestor = found.len() as i64;
+            found.push(json!({
+                "id": identifier,
+                "label": label,
+                "frame": frame_of(frame),
+                "parent": parent,
+                "pressable": is_pressable(&view),
+                "scrolls": scrolls,
+            }));
+        }
+        let inner = scrolls || is_kind(&view, class!(UIScrollView));
+        for child in subviews(&view).into_iter().rev() {
+            pending.push((child, ancestor, inner));
+        }
+    }
+}
+
+fn is_foreground(window: &AnyObject) -> bool {
+    let hidden: bool = unsafe { msg_send![window, isHidden] };
+    let scene: Option<Retained<AnyObject>> = unsafe { msg_send![window, windowScene] };
+    !hidden
+        && scene.is_some_and(|scene| {
+            let state: isize = unsafe { msg_send![&*scene, activationState] };
+            state == FOREGROUND_ACTIVE
+        })
+}
+
+fn covered() -> Reply {
+    let walk = on_main_within(|| {
+        let phoenix = crate::phoenix::image::window()?;
+        let regions = crate::phoenix::dynamic_cutout::screen_regions(&phoenix);
+        let mut views = Vec::new();
+        let mut visited = 0;
+        let windows = if regions.is_empty() {
+            Vec::new()
+        } else {
+            scene_windows()
+        };
+        for window in windows.iter().filter(|window| is_foreground(window)) {
+            let mut controller: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&**window, rootViewController] };
+            while let Some(current) = controller {
+                let astral = current.class().name().to_bytes().starts_with(b"Astral");
+                let loaded: bool = unsafe { msg_send![&*current, isViewLoaded] };
+                if !astral && loaded {
+                    let view: Retained<AnyObject> = unsafe { msg_send![&*current, view] };
+                    collect_covered(&view, &phoenix, &regions, &mut visited, &mut views);
+                }
+                controller = unsafe { msg_send![&*current, presentedViewController] };
+            }
+        }
+        Some(
+            json!({
+                "regions": regions.into_iter().map(frame_of).collect::<Vec<_>>(),
+                "views": views,
+            })
+            .to_string(),
+        )
+    });
+    Reply::Text(walk.flatten())
+}
+
 fn text_reply(text: *mut NSString) -> Reply {
     Reply::Text(optional_text(text))
 }
@@ -1409,7 +1541,8 @@ fn answer(request: &Request) -> Reply {
         Request::Announce { text } => announce(text),
         Request::ReadSecret { name } => read_secret(name),
         Request::WriteSecret { name, value } => write_secret(name, value),
-        Request::Screen | Request::Covered => Reply::Text(None),
+        Request::Screen => screen(),
+        Request::Covered => covered(),
         Request::InjectGateway { message } => {
             Reply::Flag(network::AstralInjectGatewayMessage(&ns(message)).as_bool())
         }
