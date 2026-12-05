@@ -59,16 +59,21 @@ object ScreenGeometry {
 
     private fun frames(rects: List<Rect>, density: Float) = JSONArray(rects.map { frame(it, density) })
 
+    private data class Pending(val view: View, val parent: Int, val scrolling: Boolean, val scrolled: Boolean)
+
     private fun scrolls(view: View) = view.isScrollContainer ||
         view.canScrollVertically(1) || view.canScrollVertically(-1) ||
         view.canScrollHorizontally(1) || view.canScrollHorizontally(-1)
 
+    private fun awayFromTop(view: View) =
+        view.canScrollVertically(if (view.scaleY < 0f) 1 else -1) || view.canScrollHorizontally(-1)
+
     private fun collect(root: View, regions: List<Rect>, density: Float, found: JSONArray) {
-        val pending = ArrayDeque<Triple<View, Int, Boolean>>().apply { add(Triple(root, -1, false)) }
+        val pending = ArrayDeque<Pending>().apply { add(Pending(root, -1, false, false)) }
         val location = IntArray(2)
         var visited = 0
         while (pending.isNotEmpty() && visited < MAX_VISITED) {
-            val (view, parent, scrolling) = pending.removeLast()
+            val (view, parent, scrolling, scrolled) = pending.removeLast()
             visited++
             if (!view.isShown || view.alpha <= 0f) continue
             view.getLocationInWindow(location)
@@ -85,12 +90,14 @@ object ScreenGeometry {
                         .put("frame", frame(bounds, density))
                         .put("parent", parent)
                         .put("pressable", view.isClickable)
-                        .put("scrolls", scrolling),
+                        .put("scrolls", scrolling)
+                        .put("scrolled", scrolled),
                 )
             }
             val group = view as? ViewGroup ?: continue
             val inner = scrolling || scrolls(group)
-            for (index in group.childCount - 1 downTo 0) pending.addLast(Triple(group.getChildAt(index), ancestor, inner))
+            val away = scrolled || awayFromTop(group)
+            for (index in group.childCount - 1 downTo 0) pending.addLast(Pending(group.getChildAt(index), ancestor, inner, away))
         }
     }
 }

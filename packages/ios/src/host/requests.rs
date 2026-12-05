@@ -15,7 +15,7 @@ use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier}
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{Message, class, msg_send, sel};
-use objc2_core_foundation::{CGFloat, CGRect, CGSize};
+use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSString, NSURL};
 use objc2_ui_kit::UIEdgeInsets;
 use serde_json::{Map, Value, json};
@@ -54,6 +54,7 @@ const ACTION_CANCEL: isize = 1;
 const DATE_PICKER_HEIGHT: CGFloat = 216.0;
 const STATUS_SUCCESS: i32 = 0;
 const COVERED_WALK_LIMIT: usize = 4096;
+const SCROLL_TOP_SLACK: CGFloat = 1.0;
 const ASTRAL_CLASS_PREFIX: &[u8] = b"Astral";
 
 unsafe extern "C" {
@@ -1291,6 +1292,23 @@ fn label_of(view: &AnyObject) -> Option<String> {
     label.map(|label| label.to_string())
 }
 
+fn rests_at_top(scroll: &AnyObject, phoenix: &AnyObject) -> bool {
+    let offset: CGPoint = unsafe { msg_send![scroll, contentOffset] };
+    let inset: UIEdgeInsets = unsafe { msg_send![scroll, adjustedContentInset] };
+    let top: CGPoint =
+        unsafe { msg_send![scroll, convertPoint: CGPoint::new(0.0, 0.0), toView: phoenix] };
+    let below: CGPoint =
+        unsafe { msg_send![scroll, convertPoint: CGPoint::new(0.0, 1.0), toView: phoenix] };
+    let vertical = if below.y < top.y {
+        let size: CGSize = unsafe { msg_send![scroll, contentSize] };
+        let bounds: CGRect = unsafe { msg_send![scroll, bounds] };
+        size.height + inset.bottom - bounds.size.height - offset.y <= SCROLL_TOP_SLACK
+    } else {
+        offset.y + inset.top <= SCROLL_TOP_SLACK
+    };
+    vertical && offset.x + inset.left <= SCROLL_TOP_SLACK
+}
+
 fn collect_covered(
     root: &AnyObject,
     phoenix: &AnyObject,
@@ -1298,9 +1316,9 @@ fn collect_covered(
     visited: &mut usize,
     found: &mut Vec<Value>,
 ) {
-    let mut pending = vec![(root.retain(), -1_i64, false)];
+    let mut pending = vec![(root.retain(), -1_i64, false, false)];
     while *visited < COVERED_WALK_LIMIT {
-        let Some((view, parent, scrolls)) = pending.pop() else {
+        let Some((view, parent, scrolls, scrolled)) = pending.pop() else {
             return;
         };
         *visited += 1;
@@ -1327,11 +1345,14 @@ fn collect_covered(
                 "parent": parent,
                 "pressable": is_pressable(&view),
                 "scrolls": scrolls,
+                "scrolled": scrolled,
             }));
         }
-        let inner = scrolls || is_kind(&view, class!(UIScrollView));
+        let scroll = is_kind(&view, class!(UIScrollView));
+        let inner = scrolls || scroll;
+        let away = scrolled || (scroll && !rests_at_top(&view, phoenix));
         for child in subviews(&view).into_iter().rev() {
-            pending.push((child, ancestor, inner));
+            pending.push((child, ancestor, inner, away));
         }
     }
 }

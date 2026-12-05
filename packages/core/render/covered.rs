@@ -26,7 +26,8 @@ pub fn covered(walk: &Value) -> Value {
         let (Some(frame), Some(selector)) = (frame(&view["frame"]), selector(view)) else {
             continue;
         };
-        if view["pressable"].as_bool() != Some(true) || !regions.iter().any(|region| covers(region, &frame)) {
+        let control = view["pressable"].as_bool() == Some(true) && view["scrolled"].as_bool() != Some(true);
+        if !control || !regions.iter().any(|region| covers(region, &frame)) {
             continue;
         }
         if let Some(slot) = above {

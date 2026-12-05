@@ -121,18 +121,20 @@ fn leaves_out_views_that_are_not_controls_under_a_region() {
 }
 
 #[test]
-fn reports_controls_in_scrolling_content_with_their_flag() {
+fn reports_scrolling_controls_only_while_their_list_rests() {
     let scrolling = |view: Value| with(view, "scrolls", json!(true));
     let events = with(
         view("guild-events", "", 2),
         "frame",
         json!({ "x": 420.0, "y": 40.0, "width": 32.0, "height": 32.0 }),
     );
+    let passing = with(scrolling(view("settings.row.account", "", -1)), "scrolled", json!(true));
     let raw = json!([
         view("search.entry", "", -1),
         scrolling(view("guild-invite", "", -1)),
         scrolling(view("guild-header", "", -1)),
         scrolling(events),
+        passing,
     ]);
     let entries = covered(&walk(&raw));
     let reported: Vec<(Value, Value)> = entries
