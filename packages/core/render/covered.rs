@@ -13,7 +13,7 @@ pub fn covered(walk: &Value) -> Value {
     };
     let regions: Vec<Value> = regions.iter().filter_map(frame).collect();
     let mut nearest: Vec<Option<usize>> = vec![None; views.len()];
-    let mut found: Vec<(Value, Value, bool)> = Vec::new();
+    let mut found: Vec<(Value, bool)> = Vec::new();
     for (index, view) in views.iter().enumerate() {
         let Some(parent) = view["parent"].as_i64() else {
             continue;
@@ -26,24 +26,24 @@ pub fn covered(walk: &Value) -> Value {
         let (Some(frame), Some(selector)) = (frame(&view["frame"]), selector(view)) else {
             continue;
         };
-        let control = view["pressable"].as_bool() == Some(true) && view["scrolls"].as_bool() != Some(true);
-        if !control || !regions.iter().any(|region| covers(region, &frame)) {
+        if view["pressable"].as_bool() != Some(true) || !regions.iter().any(|region| covers(region, &frame)) {
             continue;
         }
         if let Some(slot) = above {
-            found[slot].2 = true;
+            found[slot].1 = true;
         }
         nearest[index] = Some(found.len());
-        found.push((selector, frame, false));
+        let scrolls = view["scrolls"].as_bool() == Some(true);
+        found.push((json!({ "selector": selector, "frame": frame, "scrolls": scrolls }), false));
     }
     let mut entries: Vec<Value> = Vec::new();
-    for (selector, frame, hidden) in found {
+    for (entry, hidden) in found {
         if hidden {
             continue;
         }
-        match entries.iter_mut().find(|entry| entry["selector"] == selector) {
-            Some(entry) => entry["frame"] = frame,
-            None => entries.push(json!({ "selector": selector, "frame": frame })),
+        match entries.iter_mut().find(|known| known["selector"] == entry["selector"]) {
+            Some(known) => *known = entry,
+            None => entries.push(entry),
         }
     }
     Value::Array(entries)

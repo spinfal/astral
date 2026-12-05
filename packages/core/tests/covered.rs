@@ -114,11 +114,41 @@ fn leaves_out_views_that_are_not_controls_under_a_region() {
         json!({ "x": 400.0, "y": 174.0, "width": 32.0, "height": 32.0 }),
     );
     let plain = with(view("main-tabs-frame-border", "", -1), "pressable", json!(false));
-    let message = with(view("", "YCG", -1), "scrolls", json!(true));
-    assert_eq!(selectors(&json!([row, outside, below, plain, message])), Vec::<Value>::new());
+    assert_eq!(selectors(&json!([row, outside, below, plain])), Vec::<Value>::new());
     assert_eq!(selectors(&json!([screen, view("guild-events", "", 0)])), ids(&["guild-events"]));
     let no_regions = json!({ "regions": [], "views": [view("guild-events", "", -1)] });
     assert_eq!(covered(&no_regions), json!([]));
+}
+
+#[test]
+fn reports_controls_in_scrolling_content_with_their_flag() {
+    let scrolling = |view: Value| with(view, "scrolls", json!(true));
+    let events = with(
+        view("guild-events", "", 2),
+        "frame",
+        json!({ "x": 420.0, "y": 40.0, "width": 32.0, "height": 32.0 }),
+    );
+    let raw = json!([
+        view("search.entry", "", -1),
+        scrolling(view("guild-invite", "", -1)),
+        scrolling(view("guild-header", "", -1)),
+        scrolling(events),
+    ]);
+    let entries = covered(&walk(&raw));
+    let reported: Vec<(Value, Value)> = entries
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|entry| (entry["selector"].clone(), entry["scrolls"].clone()))
+        .collect();
+    assert_eq!(
+        reported,
+        vec![
+            (json!({ "id": "search.entry" }), json!(false)),
+            (json!({ "id": "guild-invite" }), json!(true)),
+            (json!({ "id": "guild-events" }), json!(true)),
+        ]
+    );
 }
 
 #[test]
@@ -128,11 +158,11 @@ fn reports_each_selector_once_with_the_frontmost_frame() {
         view("screen-a", "", -1),
         view("guild-events", "", 0),
         view("screen-b", "", -1),
-        with(view("guild-events", "", 2), "frame", front.clone()),
+        with(with(view("guild-events", "", 2), "frame", front.clone()), "scrolls", json!(true)),
     ]);
     assert_eq!(
         covered(&walk(&raw)),
-        json!([{ "selector": { "id": "guild-events" }, "frame": front }])
+        json!([{ "selector": { "id": "guild-events" }, "frame": front, "scrolls": true }])
     );
 }
 
