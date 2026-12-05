@@ -3,6 +3,7 @@ mod support;
 mod backup;
 mod changelog;
 mod cold_decorations;
+mod covered;
 mod crash_capture;
 mod cutout;
 mod dex;
