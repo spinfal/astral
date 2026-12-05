@@ -78,6 +78,8 @@ pub enum Method {
     Announce,
     ReadSecret,
     WriteSecret,
+    Screen,
+    Covered,
     InvokeHost,
     FileSavedMedia,
 }
@@ -90,7 +92,7 @@ enum Returns {
 }
 
 impl Method {
-    const ALL: [Method; 51] = [
+    const ALL: [Method; 53] = [
         Method::Deliver,
         Method::DiscordRequest,
         Method::ExportBackup,
@@ -140,6 +142,8 @@ impl Method {
         Method::Announce,
         Method::ReadSecret,
         Method::WriteSecret,
+        Method::Screen,
+        Method::Covered,
         Method::InvokeHost,
         Method::FileSavedMedia,
     ];
@@ -158,6 +162,8 @@ impl Method {
             Method::Announce => "announce",
             Method::ReadSecret => "readSecret",
             Method::WriteSecret => "writeSecret",
+            Method::Screen => "screen",
+            Method::Covered => "covered",
             Method::InvokeHost => "invokeHost",
             Method::FileSavedMedia => "fileSavedMedia",
             Method::CopyText => "copyText",
@@ -237,7 +243,9 @@ impl Method {
             Method::PasteText
             | Method::EnvironmentFacts
             | Method::SyncFolderName
-            | Method::SyncRead => "()Ljava/lang/String;",
+            | Method::SyncRead
+            | Method::Screen
+            | Method::Covered => "()Ljava/lang/String;",
             Method::PictureInPicture => "(JJ)Z",
             Method::SetAudioRate => "(J)Z",
             Method::KeepAwake | Method::FpsOverlay | Method::SetCutout => "(Z)Z",
@@ -282,6 +290,8 @@ impl Method {
                 | Method::Announce
                 | Method::ReadSecret
                 | Method::WriteSecret
+                | Method::Screen
+                | Method::Covered
                 | Method::InvokeHost
                 | Method::FileSavedMedia
         )
@@ -305,7 +315,9 @@ impl Method {
             | Method::EnvironmentFacts
             | Method::SyncFolderName
             | Method::SyncRead
-            | Method::ReadSecret => Returns::Text,
+            | Method::ReadSecret
+            | Method::Screen
+            | Method::Covered => Returns::Text,
             _ => Returns::Nothing,
         }
     }
@@ -661,6 +673,8 @@ impl Bridge for JniBridge {
             Request::SyncChooseFolder => into_reply(self.locked(Method::SyncChooseFolder, &[])),
             Request::SyncForgetFolder => into_reply(self.call(Method::SyncForgetFolder, &[])),
             Request::SyncRead => into_reply(self.call(Method::SyncRead, &[])),
+            Request::Screen => into_reply(self.call(Method::Screen, &[])),
+            Request::Covered => into_reply(self.call(Method::Covered, &[])),
             Request::SyncWrite { contents } => {
                 into_reply(self.call(Method::SyncWrite, &[Argument::Text(contents)]))
             }
@@ -725,9 +739,7 @@ impl Bridge for JniBridge {
             | Request::KeepAlive { .. }
             | Request::OfferPick { .. }
             | Request::DismissSheets
-            | Request::RefreshSettings
-            | Request::Screen
-            | Request::Covered => Reply::Unsupported,
+            | Request::RefreshSettings => Reply::Unsupported,
         }
     }
 }
