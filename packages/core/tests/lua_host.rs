@@ -1202,15 +1202,21 @@ fn file_picker_and_dialogs(work: &Path) {
     );
     let host_events = eval(
         "astral.native-ui-test",
-        "local seen = {}; for _, name in ipairs({'app.memory_warning', 'app.screenshot', 'network.online', 'network.offline'}) do astral.events.on(name, function(event) seen[#seen + 1] = event; astral.storage.set('host_events', table.concat(seen, ',')) end) end; return 'ok'",
+        "local seen = {}; for _, name in ipairs({'app.memory_warning', 'app.screenshot', 'network.online', 'network.offline', 'screen.change'}) do astral.events.on(name, function(event) seen[#seen + 1] = event; astral.storage.set('host_events', table.concat(seen, ',')) end) end; return 'ok'",
     );
     assert_eq!(host_events, "ok");
-    for name in ["app.memory_warning", "app.screenshot", "network.online", "network.offline"] {
+    for name in [
+        "app.memory_warning",
+        "app.screenshot",
+        "network.online",
+        "network.offline",
+        "screen.change",
+    ] {
         lua_host::emit_event(name);
     }
     assert_eq!(
         eval("astral.native-ui-test", "return astral.storage.get('host_events')"),
-        "app.memory_warning,app.screenshot,network.online,network.offline"
+        "app.memory_warning,app.screenshot,network.online,network.offline,screen.change"
     );
     eval("astral.native-ui-test", "astral.storage.remove('event')");
     lua_host::emit_event("app.foreground");
