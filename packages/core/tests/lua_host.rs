@@ -1420,6 +1420,13 @@ fn gateway_message_events_and_haptics(work: &Path) {
         "466,84,1,390"
     );
     assert!(eval("astral.gateway-events-restricted", "return select(2, pcall(astral.ui.covered))").contains("permission 'ui.patch'"));
+    assert!(
+        eval(
+            "astral.gateway-events-restricted",
+            "return select(2, pcall(astral.events.on, 'screen.change', function() end))"
+        )
+        .contains("permission 'events.lifecycle'")
+    );
     assert_eq!(
         eval(
             "astral.covered-reader",

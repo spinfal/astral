@@ -7,11 +7,6 @@ const MAX_ID_BYTES: usize = 95;
 const MAX_LABEL_BYTES: usize = 88;
 const FRAME_FIELDS: [&str; 4] = ["x", "y", "width", "height"];
 
-/// Turns a platform walk, the system's `regions` and the `views` found under them, into the entries
-/// `astral.ui.covered` returns: the innermost pressable views a patch can select, each with its frame. Each view
-/// names its nearest listed ancestor by index in `parent`, or -1. Views inside scrolling content are left out, since
-/// they move, and so is a view spanning a region's whole width, which is a bar or container around the region
-/// rather than a control under it.
 pub fn covered(walk: &Value) -> Value {
     let (Some(regions), Some(views)) = (walk["regions"].as_array(), walk["views"].as_array()) else {
         return Value::Null;
@@ -41,14 +36,15 @@ pub fn covered(walk: &Value) -> Value {
         nearest[index] = Some(found.len());
         found.push((selector, frame, false));
     }
-    let mut seen: Vec<Value> = Vec::new();
-    let mut entries = Vec::new();
+    let mut entries: Vec<Value> = Vec::new();
     for (selector, frame, hidden) in found {
-        if hidden || seen.contains(&selector) {
+        if hidden {
             continue;
         }
-        seen.push(selector.clone());
-        entries.push(json!({ "selector": selector, "frame": frame }));
+        match entries.iter_mut().find(|entry| entry["selector"] == selector) {
+            Some(entry) => entry["frame"] = frame,
+            None => entries.push(json!({ "selector": selector, "frame": frame })),
+        }
     }
     Value::Array(entries)
 }

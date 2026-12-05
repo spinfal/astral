@@ -30,105 +30,69 @@ fn selectors(views: &Value) -> Vec<Value> {
         .collect()
 }
 
-#[test]
-fn keeps_only_the_innermost_identified_view() {
-    let raw = json!([view("header-row", "", -1), view("guild-events", "", 0)]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": "guild-events" })]);
+fn ids(ids: &[&str]) -> Vec<Value> {
+    ids.iter().map(|id| json!({ "id": id })).collect()
 }
 
 #[test]
-fn keeps_identified_siblings() {
-    let raw = json!([view("guild-invite", "", -1), view("guild-events", "", -1)]);
+fn keeps_the_innermost_pressable_view_of_each_branch() {
     assert_eq!(
-        selectors(&raw),
-        vec![json!({ "id": "guild-invite" }), json!({ "id": "guild-events" })]
+        selectors(&json!([view("header-row", "", -1), view("guild-events", "", 0)])),
+        ids(&["guild-events"])
     );
-}
-
-#[test]
-fn an_id_wins_over_a_label() {
-    let raw = json!([view("dm-new-message", "New Message", -1)]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": "dm-new-message" })]);
-}
-
-#[test]
-fn a_label_counts_only_without_an_id() {
-    assert_eq!(selectors(&json!([view("", "Stickers", -1)])), vec![json!({ "label": "Stickers" })]);
-    assert_eq!(selectors(&json!([view("x", "Stickers", -1)])), Vec::<Value>::new());
-}
-
-#[test]
-fn drops_ids_outside_three_to_ninety_five_bytes() {
-    let longest = "a".repeat(95);
-    let too_long = "b".repeat(96);
-    let raw = json!([view(&too_long, "", -1), view(&longest, "", -1), view("ab", "", -1)]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": longest })]);
-}
-
-#[test]
-fn drops_labels_over_eighty_eight_bytes() {
-    let longest = "c".repeat(88);
-    let too_long = "d".repeat(89);
-    let raw = json!([view("", &too_long, -1), view("", &longest, -1)]);
-    assert_eq!(selectors(&raw), vec![json!({ "label": longest })]);
-}
-
-#[test]
-fn astral_nodes_neither_report_nor_hide_their_row() {
+    assert_eq!(
+        selectors(&json!([view("guild-invite", "", -1), view("guild-events", "", -1)])),
+        ids(&["guild-invite", "guild-events"])
+    );
+    let segment = with(
+        view("xp-tabs-control:segment:2", "", -1),
+        "frame",
+        json!({ "x": 304.0, "y": 92.0, "width": 150.0, "height": 31.0 }),
+    );
+    let text = with(view("", "Stickers", 0), "pressable", json!(false));
+    assert_eq!(selectors(&json!([segment.clone(), text])), ids(&["xp-tabs-control:segment:2"]));
+    let search = with(
+        view("expression.search", "", -1),
+        "frame",
+        json!({ "x": 9.0, "y": 136.0, "width": 384.0, "height": 38.0 }),
+    );
+    assert_eq!(
+        selectors(&json!([segment, search])),
+        ids(&["xp-tabs-control:segment:2", "expression.search"])
+    );
     let raw = json!([
         view("guild-row", "", -1),
         view("astral.tap.1", "", 0),
         view("settings.row.astral", "", 0),
         view("astral.back", "", 0),
     ]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": "guild-row" })]);
+    assert_eq!(selectors(&raw), ids(&["guild-row"]));
 }
 
 #[test]
-fn reports_one_entry_per_selector() {
-    let raw = json!([
-        view("screen-a", "", -1),
-        view("guild-events", "", 0),
-        view("screen-b", "", -1),
-        view("guild-events", "", 2),
-    ]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": "guild-events" })]);
-}
-
-#[test]
-fn keeps_the_frame() {
-    let raw = json!([{
-        "id": "guild-events",
-        "label": "",
-        "frame": { "x": 362.5, "y": 40.0, "width": 32.0, "height": 30.0 },
-        "parent": -1,
-        "pressable": true,
-        "scrolls": false,
-    }]);
+fn names_a_view_by_its_id_or_else_its_label() {
     assert_eq!(
-        covered(&walk(&raw)),
-        json!([{
-            "selector": { "id": "guild-events" },
-            "frame": { "x": 362.5, "y": 40.0, "width": 32.0, "height": 30.0 },
-        }])
+        selectors(&json!([view("dm-new-message", "New Message", -1)])),
+        ids(&["dm-new-message"])
+    );
+    assert_eq!(selectors(&json!([view("", "Stickers", -1)])), vec![json!({ "label": "Stickers" })]);
+    assert_eq!(selectors(&json!([view("x", "Stickers", -1)])), Vec::<Value>::new());
+    let (longest_id, longest_label) = ("a".repeat(95), "c".repeat(88));
+    let raw = json!([
+        view(&"b".repeat(96), "", -1),
+        view(&longest_id, "", -1),
+        view("ab", "", -1),
+        view("", &"d".repeat(89), -1),
+        view("", &longest_label, -1),
+    ]);
+    assert_eq!(
+        selectors(&raw),
+        vec![json!({ "id": longest_id }), json!({ "label": longest_label })]
     );
 }
 
 #[test]
-fn skips_entries_without_a_frame_or_parent() {
-    let frame = json!({ "x": 380.0, "y": 40.0, "width": 32.0, "height": 32.0 });
-    let text_frame = json!({ "x": "380", "y": 40.0, "width": 32.0, "height": 32.0 });
-    let raw = json!([
-        { "id": "no-frame", "label": "", "parent": -1, "pressable": true },
-        { "id": "no-parent", "label": "", "frame": frame, "pressable": true },
-        { "id": "text-frame", "label": "", "frame": text_frame, "parent": -1, "pressable": true },
-        view("guild-events", "", -1),
-    ]);
-    assert_eq!(selectors(&raw), vec![json!({ "id": "guild-events" })]);
-}
-
-#[test]
-fn a_view_spanning_a_region_width_is_not_covered_by_it() {
+fn leaves_out_views_that_are_not_controls_under_a_region() {
     let screen = with(
         view("main-tabs", "", -1),
         "frame",
@@ -139,60 +103,50 @@ fn a_view_spanning_a_region_width_is_not_covered_by_it() {
         "frame",
         json!({ "x": 0.0, "y": 16.0, "width": 466.0, "height": 56.0 }),
     );
-    assert_eq!(selectors(&json!([screen.clone()])), Vec::<Value>::new());
-    assert_eq!(selectors(&json!([row])), Vec::<Value>::new());
-    assert_eq!(
-        selectors(&json!([screen, view("guild-events", "", 0)])),
-        vec![json!({ "id": "guild-events" })]
+    let outside = with(
+        view("composer", "", -1),
+        "frame",
+        json!({ "x": 20.0, "y": 600.0, "width": 300.0, "height": 40.0 }),
     );
-}
-
-#[test]
-fn only_pressable_views_count() {
+    let below = with(
+        view("guild-settings", "", -1),
+        "frame",
+        json!({ "x": 400.0, "y": 174.0, "width": 32.0, "height": 32.0 }),
+    );
     let plain = with(view("main-tabs-frame-border", "", -1), "pressable", json!(false));
-    assert_eq!(selectors(&json!([plain])), Vec::<Value>::new());
-}
-
-#[test]
-fn a_plain_child_does_not_hide_its_pressable_parent() {
-    let segment = with(
-        view("xp-tabs-control:segment:2", "", -1),
-        "frame",
-        json!({ "x": 304.0, "y": 92.0, "width": 150.0, "height": 31.0 }),
-    );
-    let text = with(view("", "Stickers", 0), "pressable", json!(false));
-    assert_eq!(
-        selectors(&json!([segment, text])),
-        vec![json!({ "id": "xp-tabs-control:segment:2" })]
-    );
-}
-
-#[test]
-fn a_view_from_another_branch_does_not_hide_an_earlier_one() {
-    let segment = with(
-        view("xp-tabs-control:segment:2", "", -1),
-        "frame",
-        json!({ "x": 304.0, "y": 92.0, "width": 150.0, "height": 31.0 }),
-    );
-    let search = with(
-        view("expression.search", "", -1),
-        "frame",
-        json!({ "x": 9.0, "y": 136.0, "width": 384.0, "height": 38.0 }),
-    );
-    assert_eq!(
-        selectors(&json!([segment, search])),
-        vec![json!({ "id": "xp-tabs-control:segment:2" }), json!({ "id": "expression.search" })]
-    );
-}
-
-#[test]
-fn views_in_scrolling_content_are_not_covered() {
     let message = with(view("", "YCG", -1), "scrolls", json!(true));
-    assert_eq!(selectors(&json!([message])), Vec::<Value>::new());
+    assert_eq!(selectors(&json!([row, outside, below, plain, message])), Vec::<Value>::new());
+    assert_eq!(selectors(&json!([screen, view("guild-events", "", 0)])), ids(&["guild-events"]));
+    let no_regions = json!({ "regions": [], "views": [view("guild-events", "", -1)] });
+    assert_eq!(covered(&no_regions), json!([]));
 }
 
 #[test]
-fn rejects_input_that_is_not_a_walk() {
+fn reports_each_selector_once_with_the_frontmost_frame() {
+    let front = json!({ "x": 362.5, "y": 40.0, "width": 32.0, "height": 30.0 });
+    let raw = json!([
+        view("screen-a", "", -1),
+        view("guild-events", "", 0),
+        view("screen-b", "", -1),
+        with(view("guild-events", "", 2), "frame", front.clone()),
+    ]);
+    assert_eq!(
+        covered(&walk(&raw)),
+        json!([{ "selector": { "id": "guild-events" }, "frame": front }])
+    );
+}
+
+#[test]
+fn skips_malformed_entries_and_input_that_is_not_a_walk() {
+    let frame = json!({ "x": 380.0, "y": 40.0, "width": 32.0, "height": 32.0 });
+    let text_frame = json!({ "x": "380", "y": 40.0, "width": 32.0, "height": 32.0 });
+    let raw = json!([
+        { "id": "no-frame", "label": "", "parent": -1, "pressable": true },
+        { "id": "no-parent", "label": "", "frame": frame, "pressable": true },
+        { "id": "text-frame", "label": "", "frame": text_frame, "parent": -1, "pressable": true },
+        view("guild-events", "", -1),
+    ]);
+    assert_eq!(selectors(&raw), ids(&["guild-events"]));
     assert_eq!(covered(&json!([])), Value::Null);
     assert_eq!(covered(&Value::Null), Value::Null);
     assert_eq!(covered(&json!({ "regions": [], "views": {} })), Value::Null);
