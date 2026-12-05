@@ -1353,7 +1353,11 @@ fn covered() -> Reply {
             let mut controller: Option<Retained<AnyObject>> =
                 unsafe { msg_send![&*window, rootViewController] };
             while let Some(current) = controller {
-                let astral = current.class().name().to_bytes().starts_with(ASTRAL_CLASS_PREFIX);
+                let astral = current
+                    .class()
+                    .name()
+                    .to_bytes()
+                    .starts_with(ASTRAL_CLASS_PREFIX);
                 let loaded: bool = unsafe { msg_send![&*current, isViewLoaded] };
                 if !astral && loaded {
                     let view: Retained<AnyObject> = unsafe { msg_send![&*current, view] };
