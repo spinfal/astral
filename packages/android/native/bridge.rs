@@ -725,7 +725,9 @@ impl Bridge for JniBridge {
             | Request::KeepAlive { .. }
             | Request::OfferPick { .. }
             | Request::DismissSheets
-            | Request::RefreshSettings => Reply::Unsupported,
+            | Request::RefreshSettings
+            | Request::Screen
+            | Request::Covered => Reply::Unsupported,
         }
     }
 }

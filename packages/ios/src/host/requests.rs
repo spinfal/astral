@@ -1409,6 +1409,7 @@ fn answer(request: &Request) -> Reply {
         Request::Announce { text } => announce(text),
         Request::ReadSecret { name } => read_secret(name),
         Request::WriteSecret { name, value } => write_secret(name, value),
+        Request::Screen | Request::Covered => Reply::Text(None),
         Request::InjectGateway { message } => {
             Reply::Flag(network::AstralInjectGatewayMessage(&ns(message)).as_bool())
         }

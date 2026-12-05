@@ -63,6 +63,8 @@ enum Method {
     EditMedia,
     ShareText,
     MeasureText,
+    Screen,
+    Covered,
 }
 
 impl Method {
@@ -120,6 +122,8 @@ impl Method {
             "editMedia" => Method::EditMedia,
             "shareText" => Method::ShareText,
             "measureText" => Method::MeasureText,
+            "screen" => Method::Screen,
+            "covered" => Method::Covered,
             _ => return None,
         })
     }
@@ -271,6 +275,13 @@ fn render_image(spec: &Value) -> Value {
 fn measured_width(reply: Reply) -> Value {
     let width = reply.into_text().and_then(|text| text.trim().parse::<f64>().ok());
     value(width.map_or(Value::Null, |width| json!(width)))
+}
+
+fn json_reply(reply: Reply) -> Value {
+    reply
+        .into_text()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null)
 }
 
 fn scaled(value: f64) -> i64 {
@@ -497,6 +508,8 @@ fn dispatch(method: Method, arguments: &Arguments) -> Value {
             size_permille: scaled(arguments.number(1)),
             weight: arguments.number(2) as i64,
         })),
+        Method::Screen => value(json_reply(host::request(Request::Screen))),
+        Method::Covered => value(crate::render::covered::covered(&json_reply(host::request(Request::Covered)))),
         Method::SetAudioRate => flag(&host::request(Request::SetAudioRate {
             rate_permille: scaled(arguments.number(0)),
         })),

@@ -483,7 +483,7 @@ fn plugin_api_compatibility(work: &Path) {
         &root,
         "supported",
         &supported,
-        "assert(astral.api == '0.1.42' and astral.Shape.Bars == 'bars')\nastral.on_stop = function() astral.gateway.dispatch('ASTRAL_CLEANUP', {}) end\nastral.ui.decorate(astral.Target.MessageAuthor, function() return astral.Pill('3 seconds', {colors = {0xFFF0B232, 0xFFF0B232, 0xFF949BA4}}):shaped(astral.Shape.Bars):on_press('latency') end, function() end)\n",
+        "assert(astral.api == '0.1.43' and astral.Shape.Bars == 'bars')\nastral.on_stop = function() astral.gateway.dispatch('ASTRAL_CLEANUP', {}) end\nastral.ui.decorate(astral.Target.MessageAuthor, function() return astral.Pill('3 seconds', {colors = {0xFFF0B232, 0xFFF0B232, 0xFF949BA4}}):shaped(astral.Shape.Bars):on_press('latency') end, function() end)\n",
     );
     plugin(&root, "future", &future, "return true");
     plugin(&root, "legacy", &manifest("astral.api-legacy", &[]), "return true");
@@ -524,7 +524,7 @@ fn plugin_api_compatibility(work: &Path) {
     };
     assert_eq!(find("astral.api-supported")["running"], true);
     assert_eq!(find("astral.api-supported")["minApiVersion"], "0.1.0");
-    assert_eq!(find("astral.api-supported")["apiVersion"], "0.1.42");
+    assert_eq!(find("astral.api-supported")["apiVersion"], "0.1.43");
     assert_eq!(find("astral.api-legacy")["running"], true);
     assert_eq!(find("astral.api-future")["running"], false);
     assert!(
@@ -638,6 +638,13 @@ fn node_patch(work: &Path) {
         "astral.ui.patch({ id = 'demo.card:', type = 'view' }, function(node)\n  if node.key == 'hide' then return { hidden = true } end\n  if node.key == 'big' then return { size_scale = 1.5 } end\n  if node.key == 'huge' then return { size_scale = 9 } end\n  if node.key == 'flip' then return { reverse = true } end\n  if node.author_id == '100000000000000001' then return { text_color = 0xFF00FF00 } end\n  return { background = '#5865F2', radius = 6, padding = 4 }\nend)\n",
     );
     start_host(&root, developer_settings(&root), None);
+    assert_eq!(
+        eval(
+            "astral.node-patch-test",
+            "return tostring(astral.ui.screen()) .. ':' .. tostring(astral.ui.covered())"
+        ),
+        "nil:nil"
+    );
     let card = patched(c"demo.card:42", c"view", 0).expect("card");
     assert_eq!((card.background, card.radius, card.padding[3]), (0xFF58_65F2, 6.0, 4.0));
     assert_eq!(card.fields, PATCH_BACKGROUND | PATCH_RADIUS | PATCH_PADDING);
@@ -1299,6 +1306,12 @@ fn gateway_message_events_and_haptics(work: &Path) {
     );
     plugin(
         &root,
+        "covered-reader",
+        &manifest("astral.covered-reader", &["ui.patch"]),
+        "return true",
+    );
+    plugin(
+        &root,
         "content-reader",
         &manifest(
             "astral.gateway-content-reader",
@@ -1346,6 +1359,18 @@ fn gateway_message_events_and_haptics(work: &Path) {
         push(&announced, text_at(arguments, 0));
         json!(true)
     });
+    on("screen", |_| {
+        json!({
+            "width": 466,
+            "height": 678,
+            "insets": {"top": 16, "left": 0, "bottom": 0, "right": 84},
+            "regions": [{"x": 390, "y": 18, "width": 57, "height": 140}],
+        })
+    });
+    on(
+        "covered",
+        |_| json!([{"selector": {"id": "guild-events"}, "frame": {"x": 362, "y": 40, "width": 32, "height": 32}}]),
+    );
     start_host(&root, developer_settings(&root), Some(&root.join("discord")));
     let medium = |count: usize| vec!["medium".to_owned(); count];
     assert_eq!(
@@ -1381,6 +1406,21 @@ fn gateway_message_events_and_haptics(work: &Path) {
         "true:false"
     );
     assert_eq!(recorded(&announcements), vec!["Saved".to_owned()]);
+    assert_eq!(
+        eval(
+            "astral.gateway-events-restricted",
+            "local s = astral.ui.screen() return s.width .. ',' .. s.insets.right .. ',' .. #s.regions .. ',' .. s.regions[1].x"
+        ),
+        "466,84,1,390"
+    );
+    assert!(eval("astral.gateway-events-restricted", "return select(2, pcall(astral.ui.covered))").contains("permission 'ui.patch'"));
+    assert_eq!(
+        eval(
+            "astral.covered-reader",
+            "local c = astral.ui.covered() return #c .. ',' .. c[1].selector.id .. ',' .. c[1].frame.x"
+        ),
+        "1,guild-events,362"
+    );
     assert!(process(r#"{"op":0,"t":"READY","d":{"user":{"id":"100000000000000001"}}}"#).is_none());
     assert!(process(r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"200000000000000001","channel_id":"200000000000000002","author":{"id":"200000000000000003"},"mentions":[{"id":"100000000000000001"}],"content":"private message text"}}"#).is_none());
     assert_eq!(recorded(&strengths), medium(1));

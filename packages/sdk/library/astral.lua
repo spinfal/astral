@@ -1259,6 +1259,12 @@ function astral.ui.menu_action(label, callback, options) end
 ---Discord's current app background gradient, or the active theme's, as ARGB colours.
 ---@return { angle: number, colors: integer[] }?
 function astral.ui.app_background() end
+---The window's size, its safe-area insets and the regions the system draws over it, such as a camera cutout or a foldable's status area, in points. Needs no permission, API 0.1.43.
+---@return { width: number, height: number, insets: { top: number, left: number, bottom: number, right: number }, regions: { x: number, y: number, width: number, height: number }[] }?
+function astral.ui.screen() end
+---The innermost views with an accessibility id or label that those regions cover right now, each as a selector `astral.ui.patch` accepts, with the view's frame in points. Needs `ui.patch` and API 0.1.43.
+---@return { selector: astral.PatchSelector, frame: { x: number, y: number, width: number, height: number } }[]?
+function astral.ui.covered() end
 
 astral.files = {}
 function astral.files.pick(extensions, callback) end
