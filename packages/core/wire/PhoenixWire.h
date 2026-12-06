@@ -281,7 +281,8 @@ typedef enum {
     AstralPatchLabelColor = 1 << 13,
     AstralPatchLabelTint = 1 << 14,
     AstralPatchSizeScale = 1 << 15,
-    AstralPatchReverse = 1 << 16
+    AstralPatchReverse = 1 << 16,
+    AstralPatchAnimate = 1 << 17
 } AstralPatchField;
 
 typedef struct {

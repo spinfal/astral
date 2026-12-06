@@ -31,15 +31,18 @@ struct Tween {
     slide: Option<Slide>,
     sweep: Option<(f64, f64)>,
     toast: Option<(f64, bool)>,
+    margin: Option<([f32; 4], [f32; 4])>,
 }
 
 static TWEENS: Mutex<Vec<Tween>> = Mutex::new(Vec::new());
 
-fn start(tween: Tween) {
-    let Ok(mut tweens) = TWEENS.lock() else { return };
-    if tweens.len() < MAX_TWEENS {
-        tweens.push(tween);
+fn start(tween: Tween) -> bool {
+    let Ok(mut tweens) = TWEENS.lock() else { return false };
+    if tweens.len() >= MAX_TWEENS {
+        return false;
     }
+    tweens.push(tween);
+    true
 }
 
 fn forget(node: i32) {
@@ -86,6 +89,12 @@ fn put_toast_frame(out: &mut Out, node: i32, offset: f64, shown: f64) {
 }
 
 fn put_frame(out: &mut Out, tween: &Tween, amount: f64) {
+    if let Some((from, to)) = tween.margin {
+        let step = |index: usize| from[index] + (to[index] - from[index]) * amount as f32;
+        out.update(tween.node, 1);
+        out.prop_quad(properties::current().margin, [step(0), step(1), step(2), step(3)]);
+        return;
+    }
     if let Some((offset, entering)) = tween.toast {
         put_toast_frame(out, tween.node, offset, if entering { amount } else { 1.0 - amount });
         return;
@@ -124,6 +133,7 @@ pub extern "C" fn wire_tween_in(node: i32, width: f64, inset: f64) {
         slide: None,
         sweep: None,
         toast: None,
+        margin: None,
     });
 }
 
@@ -140,6 +150,7 @@ pub extern "C" fn wire_tween_fade(node: i32) {
         slide: None,
         sweep: None,
         toast: None,
+        margin: None,
     });
 }
 
@@ -161,6 +172,7 @@ pub fn wire_tween_slide(thumb: i32, track: i32, from: (f64, u32), to: (f64, u32)
         }),
         sweep: None,
         toast: None,
+        margin: None,
     });
 }
 
@@ -176,6 +188,7 @@ pub fn wire_tween_pulse(node: i32, period: f64, delay: f64) {
         slide: None,
         sweep: None,
         toast: None,
+        margin: None,
     });
 }
 
@@ -191,6 +204,7 @@ pub fn wire_tween_sweep(node: i32, distance: f64, band: f64) {
         slide: None,
         sweep: Some((distance, band)),
         toast: None,
+        margin: None,
     });
 }
 
@@ -208,7 +222,24 @@ pub fn wire_tween_toast(node: i32, offset: f64, entering: bool) {
         slide: None,
         sweep: None,
         toast: Some((offset, entering)),
+        margin: None,
     });
+}
+
+pub fn wire_tween_margin(node: i32, from: [f32; 4], to: [f32; 4]) -> bool {
+    forget(node);
+    start(Tween {
+        node,
+        width: 0.0,
+        inset: 0.0,
+        started: None,
+        fade_only: false,
+        pulse: None,
+        slide: None,
+        sweep: None,
+        toast: None,
+        margin: Some((from, to)),
+    })
 }
 
 fn sweep_offset(elapsed: f64, distance: f64, band: f64) -> f64 {

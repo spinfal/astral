@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::abi::{
-    AstralNodePatch, AstralPatchTarget, Callback, PATCH_BACKGROUND, PATCH_BORDER, PATCH_GRADIENT, PATCH_HIDDEN, PATCH_LABEL_COLOR,
+    AstralNodePatch, AstralPatchTarget, Callback, PATCH_ANIMATE, PATCH_BACKGROUND, PATCH_BORDER, PATCH_GRADIENT, PATCH_HIDDEN, PATCH_LABEL_COLOR,
     PATCH_LABEL_TEXT, PATCH_LABEL_TINT, PATCH_MARGIN, PATCH_OPACITY, PATCH_PADDING, PATCH_RADIUS, PATCH_REVERSE, PATCH_SEE_THROUGH,
     PATCH_SELECTABLE, PATCH_SIZE_SCALE, PATCH_TEXT_COLOR, PATCH_TEXT_SCALE, current_channel, wire_message_author, wire_row_message,
 };
@@ -190,6 +190,9 @@ fn forget_nodes(state: &mut State, gone: &super::fast_map::HashSet<i32>) {
     }
     for removed in gone {
         orphan_wrappers(state, *removed);
+        if state.patched.contains_key(removed) {
+            super::tween::wire_tween_forget(*removed);
+        }
     }
     state.patched.retain(|id, _| !gone.contains(id));
     state.seen.retain(|id, _| !gone.contains(id));
@@ -959,11 +962,38 @@ fn put_child_order(out: &mut Out, id: i32, reversed: bool) {
     out.put_children(id, &children);
 }
 
+fn animates(patch: Option<&AstralNodePatch>) -> bool {
+    patch.is_some_and(|patch| patch.fields & PATCH_ANIMATE != 0)
+}
+
+fn margin_of(patch: Option<&AstralNodePatch>, original: Option<&RawProp>) -> Option<[f32; 4]> {
+    match patch {
+        Some(patch) if patch.fields & PATCH_HIDDEN != 0 => None,
+        Some(patch) if patch.fields & PATCH_MARGIN != 0 => Some(patch.margin),
+        _ => original.is_none().then_some([0.0; 4]),
+    }
+}
+
+fn tween_margin(out: &mut Out, id: i32, patched: &Patched, previous: Option<&AstralNodePatch>, patch: &AstralNodePatch) {
+    if !animates(previous) && !animates(Some(patch)) {
+        return;
+    }
+    let original = patched.originals[Slot::Margin.index()].as_ref();
+    let (Some(from), Some(to)) = (margin_of(previous, original), margin_of(Some(patch), original)) else {
+        return;
+    };
+    if from != to && super::tween::wire_tween_margin(id, from, to) {
+        out.update(id, 1);
+        out.prop_quad(properties::current().margin, from);
+    }
+}
+
 fn write_patch(out: &mut Out, id: i32, patched: &mut Patched, patch: &AstralNodePatch) -> bool {
     if patched.written.as_ref() == Some(patch) {
         return false;
     }
     let reordered = reverses(patched.written.as_ref()) != reverses(Some(patch));
+    let previous = patched.written;
     patched.written = Some(*patch);
     if reordered {
         put_child_order(out, id, reverses(Some(patch)));
@@ -984,6 +1014,7 @@ fn write_patch(out: &mut Out, id: i32, patched: &mut Patched, patch: &AstralNode
     }
     patched.applied = wanted;
     write_see_through(out, patched, patch.fields & PATCH_SEE_THROUGH != 0);
+    tween_margin(out, id, patched, previous.as_ref(), patch);
     true
 }
 
