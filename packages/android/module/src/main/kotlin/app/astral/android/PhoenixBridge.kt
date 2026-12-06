@@ -821,7 +821,7 @@ object PhoenixBridge {
     fun screen(): String? = geometry(ScreenGeometry::screen)
 
     @JvmStatic
-    fun covered(): String? = geometry(ScreenGeometry::covered)
+    fun covered(reach: Long): String? = geometry { ScreenGeometry.covered(it, reach) }
 
     private fun geometry(read: (Activity) -> String): String? {
         val activity = activeActivity() ?: return null

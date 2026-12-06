@@ -1263,9 +1263,10 @@ function astral.ui.app_background() end
 ---The window's size, its safe-area insets and the regions the system draws over it, such as a camera cutout or a foldable's status area, in points. API 0.1.43.
 ---@return { width: number, height: number, insets: { top: number, left: number, bottom: number, right: number }, regions: { x: number, y: number, width: number, height: number }[] }?
 function astral.ui.screen() end
----The innermost controls those regions cover right now, each as a selector `astral.ui.patch` accepts, with the control's frame in the same points as the regions and `scrolls` true when it sits in scrolling content. Only pressable views that do not span the region's whole width count, those in scrolling content only while every list above them is scrolled all the way to the top of the screen, and Android names them by id only. Needs `ui.patch`. API 0.1.43.
+---The innermost controls those regions cover right now, each as a selector `astral.ui.patch` accepts, with the control's frame in the same points as the regions and `scrolls` true when it sits in scrolling content. Only pressable views that do not span the region's whole width count, those in scrolling content only while every list above them is scrolled all the way to the top of the screen, and Android names them by id only. `reach` (whole points, up to 160) also lists controls on screen within that distance of a region, such as one the plugin already moved. Needs `ui.patch`. API 0.1.43.
+---@param options? { reach?: integer }
 ---@return { selector: astral.PatchSelector, frame: { x: number, y: number, width: number, height: number }, scrolls: boolean }[]?
-function astral.ui.covered() end
+function astral.ui.covered(options) end
 
 astral.files = {}
 function astral.files.pick(extensions, callback) end

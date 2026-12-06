@@ -244,8 +244,8 @@ impl Method {
             | Method::EnvironmentFacts
             | Method::SyncFolderName
             | Method::SyncRead
-            | Method::Screen
-            | Method::Covered => "()Ljava/lang/String;",
+            | Method::Screen => "()Ljava/lang/String;",
+            Method::Covered => "(J)Ljava/lang/String;",
             Method::PictureInPicture => "(JJ)Z",
             Method::SetAudioRate => "(J)Z",
             Method::KeepAwake | Method::FpsOverlay | Method::SetCutout => "(Z)Z",
@@ -674,7 +674,9 @@ impl Bridge for JniBridge {
             Request::SyncForgetFolder => into_reply(self.call(Method::SyncForgetFolder, &[])),
             Request::SyncRead => into_reply(self.call(Method::SyncRead, &[])),
             Request::Screen => into_reply(self.call(Method::Screen, &[])),
-            Request::Covered => into_reply(self.call(Method::Covered, &[])),
+            Request::Covered { reach } => {
+                into_reply(self.call(Method::Covered, &[Argument::Long(reach)]))
+            }
             Request::SyncWrite { contents } => {
                 into_reply(self.call(Method::SyncWrite, &[Argument::Text(contents)]))
             }

@@ -93,6 +93,7 @@ unsafe extern "C" {
     ) -> *const c_void;
     fn object_getIvar(object: *const AnyObject, ivar: *const c_void) -> *mut AnyObject;
     fn CGRectIntersectsRect(first: CGRect, second: CGRect) -> bool;
+    fn CGRectIntersection(first: CGRect, second: CGRect) -> CGRect;
 }
 
 static KEEP_ALIVE_WANTED: AtomicBool = AtomicBool::new(false);
@@ -1357,10 +1358,25 @@ fn collect_covered(
     }
 }
 
-fn covered() -> Reply {
-    let walk = on_main_within(|| {
+fn covered(reach: i64) -> Reply {
+    let walk = on_main_within(move || {
         let phoenix = crate::phoenix::image::window()?;
         let regions = crate::phoenix::dynamic_cutout::screen_regions(&phoenix);
+        let reach = reach as CGFloat;
+        let bounds: CGRect = unsafe { msg_send![&*phoenix, bounds] };
+        let near: Vec<CGRect> = regions
+            .iter()
+            .map(|region| {
+                let widened = CGRect::new(
+                    CGPoint::new(region.origin.x - reach, region.origin.y - reach),
+                    CGSize::new(
+                        region.size.width + 2.0 * reach,
+                        region.size.height + 2.0 * reach,
+                    ),
+                );
+                unsafe { CGRectIntersection(widened, bounds) }
+            })
+            .collect();
         let scene: Option<Retained<AnyObject>> = unsafe { msg_send![&*phoenix, windowScene] };
         let windows: Option<Retained<NSArray<AnyObject>>> = scene
             .filter(|_| !regions.is_empty())
@@ -1382,7 +1398,7 @@ fn covered() -> Reply {
                 let loaded: bool = unsafe { msg_send![&*current, isViewLoaded] };
                 if !astral && loaded {
                     let view: Retained<AnyObject> = unsafe { msg_send![&*current, view] };
-                    collect_covered(&view, &phoenix, &regions, &mut visited, &mut views);
+                    collect_covered(&view, &phoenix, &near, &mut visited, &mut views);
                 }
                 controller = unsafe { msg_send![&*current, presentedViewController] };
             }
@@ -1559,7 +1575,7 @@ fn answer(request: &Request) -> Reply {
         Request::ReadSecret { name } => read_secret(name),
         Request::WriteSecret { name, value } => write_secret(name, value),
         Request::Screen => screen(),
-        Request::Covered => covered(),
+        Request::Covered { reach } => covered(reach),
         Request::InjectGateway { message } => {
             Reply::Flag(network::AstralInjectGatewayMessage(&ns(message)).as_bool())
         }

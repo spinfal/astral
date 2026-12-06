@@ -1,5 +1,9 @@
-use astral_core::render::covered::covered;
+use astral_core::render::covered::covered as covered_within;
 use serde_json::{Value, json};
+
+fn covered(walk: &Value) -> Value {
+    covered_within(walk, 0.0)
+}
 
 fn view(id: &str, label: &str, parent: i64) -> Value {
     json!({
@@ -21,13 +25,17 @@ fn walk(views: &Value) -> Value {
     json!({ "regions": [{ "x": 382.0, "y": 0.0, "width": 84.0, "height": 174.0 }], "views": views })
 }
 
-fn selectors(views: &Value) -> Vec<Value> {
-    covered(&walk(views))
+fn reached(views: &Value, reach: f64) -> Vec<Value> {
+    covered_within(&walk(views), reach)
         .as_array()
         .expect("a list")
         .iter()
         .map(|entry| entry["selector"].clone())
         .collect()
+}
+
+fn selectors(views: &Value) -> Vec<Value> {
+    reached(views, 0.0)
 }
 
 fn ids(ids: &[&str]) -> Vec<Value> {
@@ -151,6 +159,20 @@ fn reports_scrolling_controls_only_while_their_list_rests() {
             (json!({ "id": "guild-events" }), json!(true)),
         ]
     );
+}
+
+#[test]
+fn reaches_controls_near_a_region_but_never_rows_that_span_it() {
+    let at = |id: &str, parent: i64, frame: Value| with(view(id, "", parent), "frame", frame);
+    let raw = json!([
+        at("dm.header", -1, json!({ "x": 73.0, "y": 56.0, "width": 377.0, "height": 40.0 })),
+        at("dm-new-message", 0, json!({ "x": 300.0, "y": 60.0, "width": 32.0, "height": 32.0 })),
+        at("dm-search", 0, json!({ "x": 200.0, "y": 60.0, "width": 32.0, "height": 32.0 })),
+        at("guild-search", -1, json!({ "x": 89.0, "y": 190.0, "width": 297.0, "height": 32.0 })),
+        at("guild-header", -1, json!({ "x": 0.0, "y": 200.0, "width": 466.0, "height": 48.0 })),
+    ]);
+    assert_eq!(reached(&raw, 0.0), ids(&["dm.header"]));
+    assert_eq!(reached(&raw, 72.0), ids(&["dm-new-message", "guild-search"]));
 }
 
 #[test]

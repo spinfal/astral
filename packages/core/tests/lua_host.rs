@@ -1373,10 +1373,12 @@ fn gateway_message_events_and_haptics(work: &Path) {
             "regions": [{"x": 390, "y": 18, "width": 57, "height": 140}],
         })
     });
-    on(
-        "covered",
-        |_| json!([{"selector": {"id": "guild-events"}, "frame": {"x": 362, "y": 40, "width": 32, "height": 32}}]),
-    );
+    let reaches = recorder::<f64>();
+    let reached = reaches.clone();
+    on("covered", move |arguments| {
+        push(&reached, arguments[0].as_f64().unwrap_or(-1.0));
+        json!([{"selector": {"id": "guild-events"}, "frame": {"x": 362, "y": 40, "width": 32, "height": 32}}])
+    });
     start_host(&root, developer_settings(&root), Some(&root.join("discord")));
     let medium = |count: usize| vec!["medium".to_owned(); count];
     assert_eq!(
@@ -1434,6 +1436,15 @@ fn gateway_message_events_and_haptics(work: &Path) {
         ),
         "1,guild-events,362"
     );
+    assert_eq!(eval("astral.covered-reader", "return #astral.ui.covered({ reach = 72 })"), "1");
+    assert!(
+        eval(
+            "astral.covered-reader",
+            "return select(2, pcall(astral.ui.covered, { reach = 161 }))"
+        )
+        .contains("reach is a whole number of points from 0 to 160")
+    );
+    assert_eq!(recorded(&reaches), vec![0.0, 72.0]);
     assert!(process(r#"{"op":0,"t":"READY","d":{"user":{"id":"100000000000000001"}}}"#).is_none());
     assert!(process(r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"200000000000000001","channel_id":"200000000000000002","author":{"id":"200000000000000003"},"mentions":[{"id":"100000000000000001"}],"content":"private message text"}}"#).is_none());
     assert_eq!(recorded(&strengths), medium(1));

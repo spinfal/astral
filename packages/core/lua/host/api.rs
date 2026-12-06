@@ -866,9 +866,28 @@ unsafe fn ui_screen(state: *mut LuaState) -> Outcome {
     Ok(1)
 }
 
+const MAX_COVERED_REACH: f64 = 160.0;
+
+unsafe fn covered_reach(state: *mut LuaState) -> Result<f64, String> {
+    if unsafe { lua::lua_type(state, 1) } != lua::TTABLE {
+        return Ok(0.0);
+    }
+    unsafe { lua::lua_getfield(state, 1, c"reach".as_ptr()) };
+    let reach = match unsafe { lua::lua_type(state, -1) } {
+        lua::TNIL => 0.0,
+        _ => unsafe { lua::to_number(state, -1) },
+    };
+    unsafe { lua::pop(state, 1) };
+    if reach.fract() != 0.0 || !(0.0..=MAX_COVERED_REACH).contains(&reach) {
+        return Err("astral.ui.covered: reach is a whole number of points from 0 to 160".into());
+    }
+    Ok(reach)
+}
+
 unsafe fn ui_covered(state: *mut LuaState) -> Outcome {
     unsafe { require_permission(state, Capability::UiPatch) }?;
-    match platform_call("covered", &serde_json::json!([])) {
+    let reach = unsafe { covered_reach(state) }?;
+    match platform_call("covered", &serde_json::json!([reach])) {
         Platform::Value(covered @ Value::Array(_)) => unsafe { push_json(state, &covered, 0) },
         _ => unsafe { lua::lua_pushnil(state) },
     }

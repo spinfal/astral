@@ -7,7 +7,7 @@ const MAX_ID_BYTES: usize = 95;
 const MAX_LABEL_BYTES: usize = 88;
 const FRAME_FIELDS: [&str; 4] = ["x", "y", "width", "height"];
 
-pub fn covered(walk: &Value) -> Value {
+pub fn covered(walk: &Value, reach: f64) -> Value {
     let (Some(regions), Some(views)) = (walk["regions"].as_array(), walk["views"].as_array()) else {
         return Value::Null;
     };
@@ -27,7 +27,7 @@ pub fn covered(walk: &Value) -> Value {
             continue;
         };
         let control = view["pressable"].as_bool() == Some(true) && view["scrolled"].as_bool() != Some(true);
-        if !control || !regions.iter().any(|region| covers(region, &frame)) {
+        if !control || !regions.iter().any(|region| covers(region, &frame, reach)) {
             continue;
         }
         if let Some(slot) = above {
@@ -60,14 +60,14 @@ fn selector(view: &Value) -> Option<Value> {
     (!label.is_empty() && label.len() <= MAX_LABEL_BYTES).then(|| json!({ "label": label }))
 }
 
-fn covers(region: &Value, view: &Value) -> bool {
+fn covers(region: &Value, view: &Value, reach: f64) -> bool {
     let edges = |frame: &Value| {
         let field = |name: &str| frame[name].as_f64().unwrap_or_default();
         (field("x"), field("y"), field("x") + field("width"), field("y") + field("height"))
     };
     let (left, top, right, bottom) = edges(region);
     let (view_left, view_top, view_right, view_bottom) = edges(view);
-    let intersects = view_left < right && left < view_right && view_top < bottom && top < view_bottom;
+    let intersects = view_left < right + reach && left - reach < view_right && view_top < bottom + reach && top - reach < view_bottom;
     let spans = view_left <= left && view_right >= right;
     intersects && !spans
 }

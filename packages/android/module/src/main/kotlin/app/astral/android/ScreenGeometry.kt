@@ -31,12 +31,19 @@ object ScreenGeometry {
             .toString()
     }
 
-    fun covered(activity: Activity): String {
+    fun covered(activity: Activity, reach: Long): String {
         val decor = activity.window.decorView
         val density = activity.resources.displayMetrics.density
         val regions = regions(decor)
+        val margin = (reach * density).toInt()
+        val near = regions.map {
+            Rect(it).apply {
+                inset(-margin, -margin)
+                intersect(0, 0, decor.width, decor.height)
+            }
+        }
         val views = JSONArray()
-        if (regions.isNotEmpty()) collect(decor, regions, density, views)
+        if (regions.isNotEmpty()) collect(decor, near, density, views)
         return JSONObject().put("regions", frames(regions, density)).put("views", views).toString()
     }
 

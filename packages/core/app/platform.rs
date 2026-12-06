@@ -284,6 +284,11 @@ fn json_reply(reply: Reply) -> Value {
         .unwrap_or(Value::Null)
 }
 
+fn covered(reach: f64) -> Value {
+    let walk = json_reply(host::request(Request::Covered { reach: reach as i64 }));
+    value(crate::render::covered::covered(&walk, reach))
+}
+
 fn scaled(value: f64) -> i64 {
     (value * PERMILLE) as i64
 }
@@ -509,7 +514,7 @@ fn dispatch(method: Method, arguments: &Arguments) -> Value {
             weight: arguments.number(2) as i64,
         })),
         Method::Screen => value(json_reply(host::request(Request::Screen))),
-        Method::Covered => value(crate::render::covered::covered(&json_reply(host::request(Request::Covered)))),
+        Method::Covered => covered(arguments.number(0)),
         Method::SetAudioRate => flag(&host::request(Request::SetAudioRate {
             rate_permille: scaled(arguments.number(0)),
         })),
